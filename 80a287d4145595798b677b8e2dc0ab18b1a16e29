@@ -1,0 +1,21 @@
+{
+  "base": "3d53d2d2872a2594290090998f0d67dbdc533ce4",
+  "head": "80a287d4145595798b677b8e2dc0ab18b1a16e29",
+  "pr_text_lines": 111,
+  "large_commits": [],
+  "coverage_complete": false,
+  "unmeasured_commits": [
+    {
+      "sha": "80a287d4145595798b677b8e2dc0ab18b1a16e29",
+      "paths": [
+        "screenshots/pr-929/sys-exit-after.png",
+        "screenshots/pr-929/sys-exit-before.png"
+      ]
+    }
+  ],
+  "required": true,
+  "status": "pending",
+  "schema_version": 1,
+  "change_id": "I061b3d88565d4c9e32dd48b0a867a672f56f654b",
+  "workbench_started": false
+}
