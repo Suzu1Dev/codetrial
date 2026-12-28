@@ -363,7 +363,10 @@ test("a busy camera names the other app instead of asking for access", () => {
     cameraReady: false,
     cameraError: "NotAllowedError: Permission denied",
   });
-  assert.match(denied.message, /Grant access, then test again\./);
+  assert.match(
+    denied.message,
+    /Grant access and this check picks it up by itself/,
+  );
   assert.doesNotMatch(denied.message, /another app/);
 });
 
@@ -393,8 +396,54 @@ test("a busy microphone names the other app instead of asking for access", () =>
     ...passingMedia,
     micError: "NotAllowedError: Permission denied",
   });
-  assert.match(denied.message, /Grant access, then test again\./);
+  assert.match(
+    denied.message,
+    /Grant access and this check picks it up by itself/,
+  );
   assert.doesNotMatch(denied.message, /another app/);
+});
+
+// There is no permission to grant for a device that is not there. The camera
+// has a way past it, except where the server records and the page hides that
+// button; the microphone never has one.
+test("a missing device is not reported as a permission problem", () => {
+  const missing = "NotFoundError: Requested device not found";
+  const camera = (cameraError, recordingEnabled) =>
+    mediaReadiness({
+      ...passingMedia,
+      cameraReady: false,
+      cameraError,
+      recordingEnabled,
+    }).message;
+
+  for (const recordingEnabled of [false, true]) {
+    const message = camera(missing, recordingEnabled);
+    assert.match(message, /Connect a camera and this check picks it up/);
+    assert.doesNotMatch(message, /Grant access/);
+  }
+  const microphone = (micError) =>
+    mediaReadiness({ ...passingMedia, micError }).message;
+  const mic = microphone(missing);
+  assert.match(mic, /Connect a microphone and this check picks it up/);
+  assert.doesNotMatch(mic, /Grant access|without camera/);
+  // The chosen input is gone, but another one may be there.
+  const gone = microphone("OverconstrainedError");
+  assert.match(gone, /Choose another microphone or System default/);
+  assert.doesNotMatch(gone, /Grant access|Connect a microphone/);
+  // Another microphone would not fix these.
+  for (const error of [
+    "SecurityError: The operation is insecure.",
+    "InvalidStateError: The AudioContext is closed",
+  ]) {
+    const unknown = microphone(error);
+    assert.match(unknown, /could not start\. This check tries again/, error);
+    assert.doesNotMatch(unknown, /Grant access|Choose another|Connect/, error);
+  }
+
+  for (const error of [missing, "NotAllowedError: Permission denied"]) {
+    assert.match(camera(error, false), /"Continue without camera"/, error);
+    assert.doesNotMatch(camera(error, true), /without camera/, error);
+  }
 });
 
 // One classifier drives the camera and microphone advice and the reason a

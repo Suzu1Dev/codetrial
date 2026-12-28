@@ -172,11 +172,22 @@ export function deviceErrorKind(error) {
 /// The microphone counterpart of the camera advice below. It has no
 /// presentation route to offer: the microphone stays with CodeTrial for the
 /// whole interview, so the other app has to let go of it before Start.
+///
+/// A chosen input is asked for by its exact id, so once it is gone the browser
+/// answers `OverconstrainedError` until the choice changes. The rest of `other`
+/// has no known fix, so its advice names none.
 function micErrorAdvice(micError) {
-  if (deviceErrorKind(micError) === "busy") {
+  const kind = deviceErrorKind(micError);
+  if (kind === "busy") {
     return "The microphone is allowed but will not start: another app may be holding it for itself, for example a recording or call app using exclusive mode. Free it and this check picks it up again by itself.";
   }
-  return "Grant access, then test again.";
+  if (kind === "no_device")
+    return "Connect a microphone and this check picks it up by itself.";
+  if (kind === "other" && /Overconstrained/.test(String(micError)))
+    return "Choose another microphone or System default and this check picks it up by itself.";
+  if (kind === "other")
+    return "The microphone could not start. This check tries again by itself.";
+  return "Grant access and this check picks it up by itself.";
 }
 
 /// "Grant access" sends a busy camera to settings that are already right. The
@@ -184,15 +195,21 @@ function micErrorAdvice(micError) {
 /// own once the camera is free; there is no button to press. Ticking the
 /// presentation box hands the camera back to the other app after Start, but
 /// it also stops the camera being watched and recorded, so the advice says so.
-/// A server that records hides that box, so there the advice stops before it.
+///
+/// A missing or refused camera has a way past it that can sit below the fold,
+/// so the advice names it. A server that records hides both that button and the
+/// presentation box, so there the advice names neither.
 function cameraErrorAdvice(cameraError, recordingEnabled) {
-  if (deviceErrorKind(cameraError) === "busy") {
+  const kind = deviceErrorKind(cameraError);
+  if (kind === "busy") {
     const free =
       "The camera is allowed but will not start: another app (for example Zoom, OBS or Teams) may be using it, or it is covered or unplugged. Free it and this check picks it up again by itself.";
     if (recordingEnabled) return free;
     return `${free} If that app needs the camera during the interview, pass this check first, then tick "I will present this interview in Google Meet", start the interview, and turn that app's video back on; CodeTrial then stops watching and recording the camera.`;
   }
-  return "Grant access, then test again.";
+  const fix = `${kind === "no_device" ? "Connect a camera" : "Grant access"} and this check picks it up by itself.`;
+  if (recordingEnabled) return fix;
+  return `${fix} Or choose "Continue without camera" in the Camera step.`;
 }
 
 export function videoTrackReady(track) {
