@@ -5,6 +5,7 @@ import {
   it,
   openPage,
   pollOnDemand,
+  waitForText,
   waitForWords,
 } from "./suite.js";
 import { INVITE_STORAGE_KEY } from "../../web/peer-lib.js";
@@ -40,6 +41,7 @@ async function setup(
     identityVerified: true,
     user: { login: "bob" },
   },
+  session = initial,
 ) {
   const page = await openPage(t);
   await page.route("**/api/peer/profile", (route) =>
@@ -49,10 +51,15 @@ async function setup(
     route.fulfill({ json: account }),
   );
   await page.route("**/api/peer/sessions", (route) =>
-    route.fulfill({ json: { sessions: [initial] } }),
+    route.fulfill({
+      json:
+        route.request().method() === "POST"
+          ? { ...session, inviteToken: "fresh" }
+          : { sessions: [session] },
+    }),
   );
   await page.route("**/api/peer/sessions/session-a", (route) =>
-    route.fulfill({ json: initial }),
+    route.fulfill({ json: session }),
   );
   return page;
 }
@@ -252,7 +259,7 @@ it("a failed session list read does not stop the session from polling", async (t
   await page.clock.install();
   await page.goto(`${base}/peer-lobby.html#invite=secret`);
   await page.locator("#peer-session").waitFor({ state: "visible" });
-  await waitForWords(page, "#peer-status", "busy");
+  await waitForWords(page, "#peer-list-status", "could not be loaded");
   const settled = reads;
   for (let tick = 0; reads === settled && tick < 10; tick++) {
     await page.clock.runFor(5000);
@@ -366,3 +373,73 @@ for (const fails of [false, true])
       "Session updated.",
     );
   });
+
+const hosted = {
+  ...initial,
+  you: { slot: 0 },
+  members: initial.members.slice(0, 1),
+};
+/// A lobby whose member hosts the session, once it is created.
+const hostLobby = (t) => setup(t, undefined, hosted);
+const createInvitation = (page) =>
+  page.getByRole("button", { name: "Create an invitation instead" }).click();
+it("a slow or failed list read does not hold up or undo a new invitation", async (t) => {
+  const page = await hostLobby(t);
+  await pollOnDemand(page);
+  await page.goto(`${base}/peer-lobby.html`);
+  await page.locator("#peer-session-list a").waitFor();
+  const reads = [];
+  await page.route("**/api/peer/sessions", (route) =>
+    route.request().method() === "POST" ? route.fallback() : reads.push(route),
+  );
+  const create = async (count) => {
+    await createInvitation(page);
+    await until(() => reads.length === count, `list read ${count}`);
+  };
+  await create(1);
+  await waitForWords(page, "#peer-status", "Session updated.");
+  // The session's buttons work without waiting for the list.
+  const revoked = page.waitForRequest("**/session-a/invite");
+  await page.locator("#peer-revoke").click();
+  await revoked;
+  await reads[0].fulfill({ status: 503, json: { code: "at_capacity" } });
+  await waitForWords(page, "#peer-list-status", "could not be loaded");
+  assert.doesNotMatch(
+    await page.locator("main").textContent(),
+    /All practice rooms/,
+  );
+
+  // The next poll retries it.
+  await page.evaluate(() => window.poll());
+  await until(() => reads.length === 2, "the list read again");
+  await reads[1].fulfill({ json: { sessions: [hosted] } });
+  await waitForText(page, "#peer-list-status", "");
+
+  // Of two reads under way, the later one stands whichever ends last.
+  await create(3);
+  await create(4);
+  const list = page.locator("#peer-session-list");
+  await reads[3].fulfill({ json: { sessions: [hosted, hosted] } });
+  await until(async () => (await list.locator("a").count()) === 2, "the list");
+  const older = page.waitForResponse("**/api/peer/sessions");
+  await reads[2].fulfill({ json: { sessions: [] } });
+  await (await older).finished();
+  // Outwaits the page reading the answer, which should leave no trace.
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+  assert.equal(await list.locator("a").count(), 2);
+});
+it("a failed list read does not hide that a partner was matched", async (t) => {
+  const page = await setup(t);
+  await page.route("**/api/peer/lobby", (route) =>
+    route.fulfill({ json: { you: { sessionId: "session-a" } } }),
+  );
+  await page.route("**/api/peer/sessions", (route) =>
+    route.fulfill({ status: 503, json: { code: "database_unavailable" } }),
+  );
+  await page.goto(`${base}/peer-lobby.html`);
+  await waitForWords(page, "#peer-list-status", "could not be loaded");
+  assert.match(
+    await page.locator("#peer-presence-status").textContent(),
+    /You are matched/,
+  );
+});

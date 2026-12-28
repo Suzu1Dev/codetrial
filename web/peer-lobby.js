@@ -115,6 +115,7 @@ const showSessionAddress = (id) =>
   history.replaceState(null, "", sessionAddress(id));
 const signedInAs = () => `${nickname} · GitHub @${signedInAccount.user.login}`;
 async function refresh() {
+  if (listFailed) void listSessions();
   if (!state || polling || busy) return;
   polling = true;
   const asked = state;
@@ -168,7 +169,7 @@ byId("peer-create").addEventListener("submit", (event) => {
     }
     render(await peerApi("/api/peer/sessions", data));
     showSessionAddress(state.sessionId);
-    await listSessions();
+    void listSessions();
   });
 });
 byId("peer-copy").addEventListener("click", () =>
@@ -195,8 +196,24 @@ byId("peer-revoke").addEventListener("click", () =>
     render(answer);
   }),
 );
+let listRead = 0;
+let listFailed = false;
+// The list is a side view, so it never fails or holds up what asked for it:
+// its card says that it could not be loaded, and the next poll retries.
 async function listSessions() {
-  const answer = await peerApi("/api/peer/sessions");
+  const read = ++listRead;
+  listFailed = false;
+  const answer = await peerApi("/api/peer/sessions").catch(() => null);
+  // A later read has the newer answer.
+  if (read !== listRead) return;
+  listFailed = !answer;
+  const line = byId("peer-list-status");
+  const words = answer
+    ? ""
+    : "Your sessions could not be loaded. Trying again.";
+  // Written again on each retry, the same words would be announced again.
+  if (line.textContent !== words) line.textContent = words;
+  if (!answer) return;
   const list = byId("peer-session-list");
   list.replaceChildren();
   for (const session of answer.sessions) {
@@ -265,7 +282,7 @@ async function enterReciprocalMode(account) {
         await peerApi(`/api/peer/sessions/${encodeURIComponent(sessionId)}`),
       );
       showSessionAddress(sessionId);
-      await listSessions();
+      void listSessions();
     },
   });
   presence.start();
@@ -294,9 +311,7 @@ async function enterReciprocalMode(account) {
   } catch (error) {
     say(error.message);
   }
-  await listSessions().catch((error) => {
-    say(error.message);
-  });
+  await listSessions();
 }
 byId("peer-profile-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -333,9 +348,7 @@ window.addEventListener("pageshow", (event) => {
   if (!event.persisted || !presence) return;
   presence.start();
   void refresh();
-  void listSessions().catch((error) => {
-    say(error.message);
-  });
+  void listSessions();
   clearInterval(timer);
   timer = setInterval(() => void refresh(), 5000);
 });
