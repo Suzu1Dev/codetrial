@@ -108,7 +108,7 @@ it("a poll that works again clears the failure it reported", async (t) => {
   // Outwaits the page reading the answer, which should leave no trace.
   await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
   assert.match(
-    await page.locator("#peer-status").textContent(),
+    await page.locator("#peer-action-status").textContent(),
     /The service is busy/,
   );
 });
@@ -222,6 +222,9 @@ it("unavailable invitation explains recovery", async (t) => {
   await page.goto(`${base}/peer-lobby.html#invite=expired`);
   await waitForWords(page, "#peer-status", "unavailable");
   assert.match(await page.locator("#peer-status").textContent(), /new link/);
+  // A member who goes on to host is not left reading it.
+  await createInvitation(page);
+  await waitForWords(page, "#peer-status", "GitHub @bob");
 });
 it("a rejected invitation is forgotten, so a reload does not retry it", async (t) => {
   const page = await setup(t);
@@ -338,9 +341,8 @@ for (const fails of [false, true])
             : { sessions: [initial] },
       }),
     );
-    await page.route("**/api/peer/sessions/session-b", (route) =>
-      route.fulfill({ json: { ...initial, sessionId: "session-b" } }),
-    );
+    // Never answered, so no later poll repairs what the held one wrote.
+    await page.route("**/api/peer/sessions/session-b", () => {});
     const polled = page.waitForRequest("**/api/peer/sessions/session-a");
     await page.evaluate(() => window.poll());
     await polled;
@@ -352,8 +354,7 @@ for (const fails of [false, true])
     await page.waitForFunction(() =>
       document.querySelector("#peer-open-interview").href.includes("session-b"),
     );
-    // The action writes this last, and would hide what the poll wrote before.
-    await waitForWords(page, "#peer-status", "Session updated.");
+    await waitForWords(page, "#peer-action-status", "Invitation created.");
     release();
     await done;
     // The fulfilled poll still has its body read in the page. A tick sends the
@@ -368,9 +369,9 @@ for (const fails of [false, true])
       return false;
     }, "a poll after the held one let go");
     assert.match(await link(), /session-b/);
-    assert.equal(
+    assert.match(
       await page.locator("#peer-status").textContent(),
-      "Session updated.",
+      /GitHub @bob/,
     );
   });
 
@@ -395,9 +396,9 @@ it("a slow or failed list read does not hold up or undo a new invitation", async
   const create = async (count) => {
     await createInvitation(page);
     await until(() => reads.length === count, `list read ${count}`);
+    await waitForWords(page, "#peer-action-status", "Invitation created.");
   };
   await create(1);
-  await waitForWords(page, "#peer-status", "Session updated.");
   // The session's buttons work without waiting for the list.
   const revoked = page.waitForRequest("**/session-a/invite");
   await page.locator("#peer-revoke").click();
@@ -442,4 +443,116 @@ it("a failed list read does not hide that a partner was matched", async (t) => {
     await page.locator("#peer-presence-status").textContent(),
     /You are matched/,
   );
+});
+/// Waits for `words` at `selector`, then requires the whole line on screen.
+async function readsOnScreen(page, selector, words) {
+  await waitForWords(page, selector, words);
+  const onScreen = await page.locator(selector).evaluate((line) => {
+    const { top, bottom } = line.getBoundingClientRect();
+    return top >= 0 && bottom > top && bottom <= innerHeight;
+  });
+  assert.ok(onScreen, `"${words}" is off screen`);
+}
+for (const [width, height] of [
+  [1440, 900],
+  [1280, 720],
+  [390, 844],
+])
+  it(`an action answers beside its button at ${width}x${height}`, async (t) => {
+    const page = await hostLobby(t);
+    await page
+      .context()
+      .grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.setViewportSize({ width, height });
+    await page.goto(`${base}/peer-lobby.html`);
+    await createInvitation(page);
+    await readsOnScreen(page, "#peer-action-status", "Invitation created.");
+
+    const refusal = (code) => (route) =>
+      route.fulfill({ status: 409, json: { code } });
+    await page.route("**/api/peer/sessions", refusal("too_many_invitations"));
+    await createInvitation(page);
+    await readsOnScreen(page, "#peer-create-status", "too many invitations");
+    // Each action leaves only its own answer on the page.
+    await waitForText(page, "#peer-action-status", "");
+
+    await page.locator("#peer-copy").click();
+    await readsOnScreen(page, "#peer-action-status", "Invitation link copied.");
+    await waitForText(page, "#peer-create-status", "");
+    assert.equal(
+      await page.evaluate(() => navigator.clipboard.readText()),
+      `${base}/peer-lobby#invite=fresh`,
+    );
+
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = () => Promise.reject(new Error("denied"));
+    });
+    await page.locator("#peer-copy").click();
+    await readsOnScreen(page, "#peer-action-status", "Could not copy");
+    // Focused and selected, so the copy shortcut takes the link.
+    const selected = await page
+      .locator("#peer-invite-link:focus")
+      .evaluate((field) => field.selectionEnd - field.selectionStart);
+    assert.equal(selected, `${base}/peer-lobby#invite=fresh`.length);
+
+    await page.route("**/session-a/enter", refusal("waiting_for_partner"));
+    await page.locator("#peer-enter").click();
+    await readsOnScreen(page, "#peer-action-status", "Waiting for your");
+  });
+it("each action names what it did until the session changes", async (t) => {
+  const page = await hostLobby(t);
+  await pollOnDemand(page);
+  const answers = (path, answer) =>
+    page.route(`**/api/peer/${path}`, (route) =>
+      route.fulfill({ json: answer(route.request().url()) }),
+    );
+  const alone = (entered) => ({
+    ...hosted,
+    members: [{ ...hosted.members[0], entered }],
+  });
+  const poll = () => page.evaluate(() => window.poll());
+  const says = (words) => waitForWords(page, "#peer-action-status", words);
+  let matched = false;
+  await answers("lobby", () => ({ you: { sessionId: matched && sessionId } }));
+  const sessionId = "session-b";
+  await answers("sessions/session-b", () => ({ ...initial, sessionId }));
+  await answers("sessions/session-a/*", (url) => alone(!url.endsWith("leave")));
+  await page.goto(`${base}/peer-lobby.html`);
+  await createInvitation(page);
+  await says("Invitation created.");
+  for (const [button, words] of [
+    ["enter", "You have entered."],
+    ["leave", "You have left."],
+    ["regenerate", "The old link no longer works."],
+    ["revoke", "Invitation revoked."],
+  ]) {
+    await page.locator(`#peer-${button}`).click();
+    await says(words);
+  }
+  // Changed elsewhere: left from another tab, then started.
+  for (const [answer, button, words] of [
+    [alone(false), "enter", "You have entered."],
+    [{ ...alone(true), status: "active" }, "leave", "You have left."],
+  ]) {
+    await answers("sessions/session-a", () => answer);
+    await poll();
+    await waitForText(page, "#peer-action-status", "");
+    await page.locator(`#peer-${button}`).click();
+    await says(words);
+  }
+  // Pressed and disabled, Leave is still where Tab goes on from.
+  await page.keyboard.press("Tab");
+  await page.locator("#peer-cancel:focus").waitFor();
+
+  // A conflict draws the session it speaks of, so no poll takes its words.
+  await answers("sessions/session-a", () => initial);
+  await page.route("**/session-a/cancel", (route) =>
+    route.fulfill({ status: 409, json: { code: "version_conflict" } }),
+  );
+  await page.locator("#peer-cancel").click();
+  await says("Showing the latest.");
+  await waitForText(page, "#peer-members", "alice and bob");
+  matched = true;
+  await poll();
+  await waitForText(page, "#peer-action-status", "");
 });

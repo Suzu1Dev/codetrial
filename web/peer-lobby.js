@@ -14,8 +14,19 @@ let polling = false;
 // works clears. Any other words are not the poll's to clear.
 let pollFailed = false;
 function say(text, fromPoll = false) {
-  status.textContent = text;
+  // Written again, the same words would be announced again.
+  if (status.textContent !== text) status.textContent = text;
   pollFailed = fromPoll;
+}
+// The status line heads a page several screens long, so an action answers in
+// the line beside its own button instead.
+const createStatus = byId("peer-create-status");
+const actionStatus = byId("peer-action-status");
+function tell(line, text) {
+  line.textContent = text;
+  // Not scrollIntoView, which would also move where Tab goes next.
+  const { top, bottom } = line.getBoundingClientRect();
+  if (text) scrollBy(0, Math.min(top, Math.max(0, bottom + 16 - innerHeight)));
 }
 let busy = false;
 let timer;
@@ -68,6 +79,10 @@ const STATUS_TEXT = {
   cancelled: "This practice was cancelled.",
 };
 function render(next) {
+  // What an action said about the session before this change is out of date.
+  const about = (s) =>
+    [s?.sessionId, s?.status, s?.members.map((m) => m.entered)].join();
+  if (about(next) !== about(state)) tell(actionStatus, "");
   state = next;
   const appearing = byId("peer-session").hidden;
   byId("peer-session").hidden = false;
@@ -131,25 +146,38 @@ async function refresh() {
     polling = false;
   }
 }
-async function act(action) {
+// `action` returns the words to show in `line`, or nothing where the page
+// already says what happened.
+async function act(line, action) {
   if (busy) return;
   busy = true;
+  say(signedInAs());
+  tell(createStatus, "");
+  tell(actionStatus, "");
   try {
-    await action();
-    say("Session updated.");
+    tell(line, (await action()) ?? "");
   } catch (error) {
-    say(error.message);
+    // Draws what refused it now, or the next poll would clear the words.
+    if (line === actionStatus) await peerApi(base()).then(render, () => {});
+    tell(line, error.message);
   } finally {
     busy = false;
   }
 }
-for (const action of ["enter", "leave", "cancel"]) {
+for (const [action, done] of [
+  ["enter", "You have entered."],
+  ["leave", "You have left."],
+  // The session's own status line announces a cancellation.
+  ["cancel"],
+]) {
   byId(`peer-${action}`).addEventListener("click", () =>
-    act(async () => {
+    act(actionStatus, async () => {
       const answer = await peerApi(`${base()}/${action}`, {
         expectedVersion: state.version,
       });
       render(answer.sessionId ? answer : await peerApi(base()));
+      // Still enabled where the session had ended, so nothing was done.
+      return byId(`peer-${action}`).disabled ? done : "";
     }),
   );
 }
@@ -157,7 +185,7 @@ byId("peer-create").addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   const available = event.submitter?.value === "available";
-  void act(async () => {
+  void act(createStatus, async () => {
     const data = Object.fromEntries(new FormData(form));
     data.saveTranscript = byId("peer-save-transcript").checked;
     data.saveAudio = audioAvailable && byId("peer-save-audio").checked;
@@ -170,23 +198,35 @@ byId("peer-create").addEventListener("submit", (event) => {
     render(await peerApi("/api/peer/sessions", data));
     showSessionAddress(state.sessionId);
     void listSessions();
+    // A live region announces only what changes once it is on screen.
+    await new Promise((shown) => setTimeout(shown, 100));
+    tell(actionStatus, "Invitation created. Send the link to your partner.");
   });
 });
 byId("peer-copy").addEventListener("click", () =>
-  act(async () => {
-    await navigator.clipboard.writeText(byId("peer-invite-link").value);
+  act(actionStatus, async () => {
+    const link = byId("peer-invite-link");
+    try {
+      await navigator.clipboard.writeText(link.value);
+      return "Invitation link copied.";
+    } catch {
+      link.focus();
+      link.select();
+      return "Could not copy the link. It is selected, so copy it manually.";
+    }
   }),
 );
 byId("peer-regenerate").addEventListener("click", () =>
-  act(async () => {
+  act(actionStatus, async () => {
     const answer = await peerApi(`${base()}/invite`, {
       expectedVersion: state.version,
     });
     render(answer);
+    return "New invitation created. The old link no longer works.";
   }),
 );
 byId("peer-revoke").addEventListener("click", () =>
-  act(async () => {
+  act(actionStatus, async () => {
     const answer = await peerApi(
       `${base()}/invite`,
       { expectedVersion: state.version },
@@ -194,6 +234,7 @@ byId("peer-revoke").addEventListener("click", () =>
     );
     byId("peer-invite-link").value = "";
     render(answer);
+    return "Invitation revoked. The link no longer works.";
   }),
 );
 let listRead = 0;
