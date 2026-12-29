@@ -1,0 +1,23 @@
+{
+  "base": "9bc3313308aa8e6b943b93f1e97ba93c0bdc189f",
+  "head": "105c668bd0069a245334abf5a8bf617589d0ffad",
+  "pr_text_lines": 0,
+  "large_commits": [],
+  "coverage_complete": false,
+  "unmeasured_commits": [
+    {
+      "sha": "105c668bd0069a245334abf5a8bf617589d0ffad",
+      "paths": [
+        "pr-screenshots/pr-1278.png",
+        "pr-screenshots/pr-1279.png",
+        "pr-screenshots/pr-1280.png",
+        "pr-screenshots/pr-1281.png"
+      ]
+    }
+  ],
+  "required": true,
+  "status": "pending",
+  "schema_version": 1,
+  "change_id": "I54dfe96c46a6237b426caa432f7584d8dd401c6a",
+  "workbench_started": false
+}
