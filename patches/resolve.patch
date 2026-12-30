@@ -1,0 +1,13 @@
+diff --git a/tests/test_interactive_review_hook.py b/tests/test_interactive_review_hook.py
+index 8db2412b..ed78a573 100644
+--- a/tests/test_interactive_review_hook.py
++++ b/tests/test_interactive_review_hook.py
+@@ -33,7 +33,7 @@ class InteractiveHookTests(unittest.TestCase):
+         # Resolved, because a child process reads its working directory as the
+         # physical path and macOS keeps its temp directory behind a symlink
+         # (/var to /private/var).
+-        self.root = Path(self.temp.name).resolve()
++        self.root = Path(self.temp.name)
+         self.repo = self.root / "repo"
+         self.repo.mkdir()
+         self.env = dict(support.GIT_ENV)

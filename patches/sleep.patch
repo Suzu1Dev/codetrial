@@ -1,0 +1,65 @@
+diff --git a/tests/test_interview_run_budget.py b/tests/test_interview_run_budget.py
+index b3308439..f264cea7 100644
+--- a/tests/test_interview_run_budget.py
++++ b/tests/test_interview_run_budget.py
+@@ -2719,9 +2719,7 @@ sys.modules["irb"] = irb
+ spec.loader.exec_module(irb)
+ real = irb.file_sha256
+ def slow(path):
+-    deadline = time.monotonic() + 0.6
+-    while (remaining := deadline - time.monotonic()) > 0:
+-        time.sleep(min(remaining, 0.02))
++    time.sleep(0.6)
+     return real(path)
+ original = irb.PermitService.__init__
+ def init(self, *args, **kwargs):
+@@ -2869,20 +2867,7 @@ class JoinPermitHashTests(Scratch):
+         self.assertEqual((reply["granted"], reply["reason"]), (False, "draining"))
+         self.assertTrue(self.ask(service, "end", 1)["granted"])
+ 
+-    def serve(self, seconds_per_hash):
+-        deadline = None
+-
+-        def hasher(path):
+-            # GitHub's macOS runners can wake late. The service times all
+-            # binaries together, so keep one schedule across both hashes.
+-            nonlocal deadline
+-            if deadline is None:
+-                deadline = time.monotonic()
+-            deadline += seconds_per_hash
+-            while (remaining := deadline - time.monotonic()) > 0:
+-                time.sleep(min(remaining, 0.02))
+-            return self.pin
+-
++    def serve(self, hasher):
+         _, service = self.build(hasher)
+         self.socket_path = str(self.root / "p.sock")
+         service.start(self.socket_path)
+@@ -2890,7 +2875,13 @@ class JoinPermitHashTests(Scratch):
+         return service
+ 
+     def test_a_join_permit_at_the_ceiling_still_answers_inside_the_client_timeout(self):
+-        service = self.serve(seconds_per_hash=0.3)
++        # Two binaries sleeping 0.3 s each: 0.6 s of real hashing, under the
++        # 0.7 s ceiling, against the client's real 1 s deadline.
++        def hasher(path):
++            time.sleep(0.3)
++            return self.pin
++
++        service = self.serve(hasher)
+         guard = irb.WorkerGuard(self.socket_path, "run-test-1", HEX)
+         started = time.monotonic()
+         guard.permit("candidate_join")
+@@ -2901,7 +2892,11 @@ class JoinPermitHashTests(Scratch):
+         self.assertIsNone(guard.dead)
+ 
+     def test_a_join_permit_over_the_ceiling_is_denied_not_granted_late(self):
+-        service = self.serve(seconds_per_hash=0.4)
++        def hasher(path):
++            time.sleep(0.4)
++            return self.pin
++
++        service = self.serve(hasher)
+         guard = irb.WorkerGuard(self.socket_path, "run-test-1", HEX)
+         started = time.monotonic()
+         with self.assertRaises(irb.PermitDenied) as caught:

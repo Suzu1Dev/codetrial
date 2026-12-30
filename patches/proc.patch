@@ -1,0 +1,20 @@
+diff --git a/tests/test_interview_run_budget.py b/tests/test_interview_run_budget.py
+index b3308439..abac297f 100644
+--- a/tests/test_interview_run_budget.py
++++ b/tests/test_interview_run_budget.py
+@@ -2455,14 +2455,7 @@ class ResourceRunTests(Scratch):
+                 self.assertEqual(
+                     sample["tree"], {"rss_kb": None, "fds": None, "threads": None}
+                 )
+-        # Totals are read from /proc. Where there is none, as on macOS, every
+-        # sample stays unknown instead of reading as zero.
+-        trees = [s["tree"] for s in samples]
+-        if os.path.isdir("/proc/self"):
+-            self.assertTrue(any(t["rss_kb"] for t in trees))
+-        else:
+-            unknown = {"rss_kb": None, "fds": None, "threads": None}
+-            self.assertEqual(trees, [unknown] * len(trees))
++        self.assertTrue(any(s["tree"]["rss_kb"] for s in samples))
+         report = self.result()["resources"]
+         self.assertEqual(report["samples"], len(samples))
+         self.assertIsNone(report["overflow"])
