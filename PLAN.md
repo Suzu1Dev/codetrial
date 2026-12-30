@@ -35,3 +35,14 @@ F. Upstream availability: every macos-scripts job on the pull request, with
 
 Fixed counts, no added runs. A job lost to infrastructure is counted as
 missing and is not replaced.
+
+## Deviation, 2026-12-30 14:55 UTC, after the first queue finished
+
+GitHub never assigned a macOS runner to 14 of the 27 macOS jobs, among them
+all three runs with `resolve` undone. The plan said lost jobs are not replaced.
+The main endpoint then has no result for that fix, so the 11 lost suite jobs
+are queued once more, unchanged. The three lost pair jobs are not: C and D stay
+at 5 jobs, 200 and 300 pairs. Results of the first queue were already seen.
+All 14 stay counted as lost.
+G was added after the plan: 27 hand-made faults in check.yml, one at a time,
+against the workflow tests.

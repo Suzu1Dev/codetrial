@@ -13,37 +13,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {tree: proc, os: macos-15, rep: 1}
-          - {tree: resolve, os: ubuntu-24.04, rep: 3}
-          - {tree: head, os: macos-15, rep: 9}
-          - {tree: head, os: ubuntu-24.04, rep: 1}
-          - {tree: proc, os: ubuntu-24.04, rep: 3}
-          - {tree: resolve, os: ubuntu-24.04, rep: 1}
-          - {tree: proc, os: ubuntu-24.04, rep: 1}
-          - {tree: head, os: macos-15, rep: 8}
           - {tree: resolve, os: macos-15, rep: 1}
-          - {tree: mktemp, os: macos-15, rep: 1}
           - {tree: resolve, os: macos-15, rep: 2}
-          - {tree: resolve, os: ubuntu-24.04, rep: 2}
-          - {tree: head, os: macos-15, rep: 10}
-          - {tree: mktemp, os: macos-15, rep: 2}
-          - {tree: proc, os: macos-15, rep: 2}
-          - {tree: head, os: macos-15, rep: 6}
-          - {tree: mktemp, os: ubuntu-24.04, rep: 3}
-          - {tree: mktemp, os: macos-15, rep: 3}
-          - {tree: head, os: ubuntu-24.04, rep: 3}
-          - {tree: proc, os: ubuntu-24.04, rep: 2}
-          - {tree: head, os: macos-15, rep: 7}
-          - {tree: head, os: macos-15, rep: 2}
           - {tree: resolve, os: macos-15, rep: 3}
+          - {tree: proc, os: macos-15, rep: 1}
           - {tree: proc, os: macos-15, rep: 3}
-          - {tree: head, os: macos-15, rep: 3}
-          - {tree: head, os: ubuntu-24.04, rep: 2}
-          - {tree: head, os: macos-15, rep: 1}
-          - {tree: mktemp, os: ubuntu-24.04, rep: 1}
           - {tree: head, os: macos-15, rep: 4}
-          - {tree: head, os: macos-15, rep: 5}
-          - {tree: mktemp, os: ubuntu-24.04, rep: 2}
+          - {tree: head, os: macos-15, rep: 6}
+          - {tree: head, os: macos-15, rep: 7}
+          - {tree: head, os: macos-15, rep: 8}
+          - {tree: head, os: macos-15, rep: 9}
+          - {tree: head, os: macos-15, rep: 10}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -71,27 +51,3 @@ jobs:
           run --processes --jobs 1 tests/test_interview_run_budget.py
           run tests/test_interactive_review_hook.py
           exit "$red"
-  pairs:
-    name: pairs ${{ matrix.block }}
-    strategy:
-      fail-fast: false
-      matrix:
-        block: [1, 2, 3, 4, 5, 6, 7, 8]
-    runs-on: macos-15
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.MEASURED }}
-          persist-credentials: false
-      - name: Run the old and new fixtures in pairs
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
-          git show FETCH_HEAD:pairs.py > "$RUNNER_TEMP/pairs.py"
-          git show FETCH_HEAD:patches/sleep.patch > "$RUNNER_TEMP/sleep.patch"
-          cp -R . "$RUNNER_TEMP/old"
-          (cd "$RUNNER_TEMP/old" && git apply "$RUNNER_TEMP/sleep.patch" && git diff --stat)
-          sysctl -n machdep.cpu.brand_string hw.ncpu; python3 --version
-          python3 "$RUNNER_TEMP/pairs.py" "$PWD" "$RUNNER_TEMP/old" 40 60 "${{ matrix.block }}"
-
