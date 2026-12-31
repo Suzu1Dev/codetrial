@@ -6,24 +6,26 @@ permissions:
   contents: read
 env:
   MEASURED: 44717be0709bac177b34c14cf34b8af9c7ac78ca
+  TREE: b690722c69af1a3051a5bc50acda7bdbb77a7712
 jobs:
-  suites:
+  ubuntu:
     name: suites ${{ matrix.tree }} ${{ matrix.os }} ${{ matrix.rep }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {tree: resolve, os: macos-15, rep: 1}
-          - {tree: resolve, os: macos-15, rep: 2}
-          - {tree: resolve, os: macos-15, rep: 3}
-          - {tree: proc, os: macos-15, rep: 1}
-          - {tree: proc, os: macos-15, rep: 3}
-          - {tree: head, os: macos-15, rep: 4}
-          - {tree: head, os: macos-15, rep: 6}
-          - {tree: head, os: macos-15, rep: 7}
-          - {tree: head, os: macos-15, rep: 8}
-          - {tree: head, os: macos-15, rep: 9}
-          - {tree: head, os: macos-15, rep: 10}
+          - {tree: draft, os: ubuntu-24.04, rep: 1}
+          - {tree: draft, os: ubuntu-24.04, rep: 2}
+          - {tree: draft, os: ubuntu-24.04, rep: 3}
+          - {tree: mktemp, os: ubuntu-24.04, rep: 1}
+          - {tree: mktemp, os: ubuntu-24.04, rep: 2}
+          - {tree: mktemp, os: ubuntu-24.04, rep: 3}
+          - {tree: resolve, os: ubuntu-24.04, rep: 1}
+          - {tree: resolve, os: ubuntu-24.04, rep: 2}
+          - {tree: resolve, os: ubuntu-24.04, rep: 3}
+          - {tree: proc, os: ubuntu-24.04, rep: 1}
+          - {tree: proc, os: ubuntu-24.04, rep: 2}
+          - {tree: proc, os: ubuntu-24.04, rep: 3}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -31,12 +33,17 @@ jobs:
         with:
           ref: ${{ env.MEASURED }}
           persist-credentials: false
-      - name: Install node dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Undo one macOS fix
-        if: matrix.tree != 'head'
+      - name: Build the draft tree
         run: |
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show FETCH_HEAD:patches/draft.patch | git apply --index
+          test "$(git write-tree)" = "$TREE"
+      - name: Install node dependencies
+        timeout-minutes: 3
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Undo one macOS fix
+        if: matrix.tree != 'draft'
+        run: |
           git show "FETCH_HEAD:patches/${{ matrix.tree }}.patch" | git apply
           git diff --stat
       - name: Run the macOS script suites
@@ -44,10 +51,90 @@ jobs:
         run: |
           command -v timeout || command -v gtimeout || brew install coreutils
           command -v timeout || command -v gtimeout
-          sw_vers || true; uname -a; python3 --version; git rev-parse HEAD
+          sw_vers || true; uname -a; python3 --version; git write-tree
           red=0
           run() { python3 scripts/run-python-tests.py "$@" || red=1; }
           run tests/test_fetch_gate_note.py
           run --processes --jobs 1 tests/test_interview_run_budget.py
           run tests/test_interactive_review_hook.py
           exit "$red"
+  macos:
+    name: suites ${{ matrix.tree }} ${{ matrix.os }} ${{ matrix.rep }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - {tree: draft, os: macos-15, rep: 7}
+          - {tree: mktemp, os: macos-15, rep: 3}
+          - {tree: draft, os: macos-15, rep: 3}
+          - {tree: proc, os: macos-15, rep: 3}
+          - {tree: resolve, os: macos-15, rep: 2}
+          - {tree: mktemp, os: macos-15, rep: 1}
+          - {tree: resolve, os: macos-15, rep: 1}
+          - {tree: draft, os: macos-15, rep: 4}
+          - {tree: resolve, os: macos-15, rep: 3}
+          - {tree: proc, os: macos-15, rep: 1}
+          - {tree: proc, os: macos-15, rep: 2}
+          - {tree: draft, os: macos-15, rep: 6}
+          - {tree: draft, os: macos-15, rep: 1}
+          - {tree: mktemp, os: macos-15, rep: 2}
+          - {tree: draft, os: macos-15, rep: 2}
+          - {tree: draft, os: macos-15, rep: 5}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.MEASURED }}
+          persist-credentials: false
+      - name: Build the draft tree
+        run: |
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show FETCH_HEAD:patches/draft.patch | git apply --index
+          test "$(git write-tree)" = "$TREE"
+      - name: Install node dependencies
+        timeout-minutes: 3
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Undo one macOS fix
+        if: matrix.tree != 'draft'
+        run: |
+          git show "FETCH_HEAD:patches/${{ matrix.tree }}.patch" | git apply
+          git diff --stat
+      - name: Run the macOS script suites
+        timeout-minutes: 10
+        run: |
+          command -v timeout || command -v gtimeout || brew install coreutils
+          command -v timeout || command -v gtimeout
+          sw_vers || true; uname -a; python3 --version; git write-tree
+          red=0
+          run() { python3 scripts/run-python-tests.py "$@" || red=1; }
+          run tests/test_fetch_gate_note.py
+          run --processes --jobs 1 tests/test_interview_run_budget.py
+          run tests/test_interactive_review_hook.py
+          exit "$red"
+  pairs:
+    name: pairs ${{ matrix.block }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        block: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.MEASURED }}
+          persist-credentials: false
+      - name: Run the three versions in blocks
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          for f in pairs.py patches/sleep.patch patches/draft.patch; do git show "FETCH_HEAD:$f" > "$RUNNER_TEMP/${f##*/}"; done
+          root=$RUNNER_TEMP/trees; mkdir "$root"
+          for arm in old head draft; do cp -R . "$root/$arm"; done
+          (cd "$root/old" && git apply "$RUNNER_TEMP/sleep.patch")
+          (cd "$root/draft" && git apply --index "$RUNNER_TEMP/draft.patch" && test "$(git write-tree)" = "$TREE")
+          sysctl -n machdep.cpu.brand_string hw.ncpu; python3 --version
+          python3 "$RUNNER_TEMP/pairs.py" "$root" 40 "${{ matrix.block }}"
