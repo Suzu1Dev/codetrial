@@ -21,3 +21,6 @@ D. The 27 faults in check.yml again, plus the install step losing its limit.
 max-parallel keeps few macOS jobs queued at once, because queued jobs were
 lost last time. Fixed counts. A job without a runner counts as lost; lost jobs
 are queued once more, and both queues are reported.
+
+Note, 2026-12-31 04:32 UTC: the push of 9f9a9f17 started no workflow run, so
+this commit starts the same jobs. No result had been seen.
