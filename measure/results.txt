@@ -1,0 +1,33 @@
+run red seconds, in order
+
+macOS
+resolve-1 1 266
+proc-1 1 171
+head-3 0 172
+head-7 0 167
+proc-3 1 168
+resolve-2 1 167
+proc-2 1 166
+mktemp-1 1 259
+head-4 0 164
+head-5 0 165
+head-6 0 166
+mktemp-3 1 169
+head-1 0 167
+resolve-3 1 165
+head-2 0 164
+mktemp-2 1 165
+
+Ubuntu
+proc-1 1 297
+resolve-1 0 203
+mktemp-1 0 199
+mktemp-3 0 195
+mktemp-2 0 197
+resolve-2 0 193
+proc-2 0 186
+head-1 0 197
+proc-3 0 194
+head-2 0 169
+head-3 0 163
+resolve-3 0 163
